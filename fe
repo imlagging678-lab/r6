@@ -1,0 +1,104 @@
+-- [[ 3M1R-X: V7 - SMOOTH TRANSITIONS (STOP ONLY ON RESET) ]]
+local RunService = game:GetService("RunService")
+local p = game:GetService("Players").LocalPlayer
+
+local animData = {
+    idle = "rbxassetid://12521158637",
+    walk = "rbxassetid://12518152696",
+    jump = "rbxassetid://12520880485",
+    fall = "rbxassetid://12520972571",
+    sit  = "rbxassetid://12520993168",
+    climb = "rbxassetid://12520982150",
+    tool = "rbxassetid://12520996634"
+}
+
+local tracks = {}
+local currentAnim = ""
+
+-- SADECE RESETTEN SONRA VE İLK AÇILIŞTA ÇALIŞAN TEMİZLİK
+local function ResetClean(hum)
+    for _, track in pairs(hum:GetPlayingAnimationTracks()) do
+        track:Stop(0) -- Orijinal animasyonları sertçe kapat
+    end
+end
+
+local function InstantLoad(char)
+    local hum = char:WaitForChild("Humanoid", 5)
+    if not hum then return end
+    
+    -- Orijinal scripti yok et
+    local animate = char:FindFirstChild("Animate")
+    if animate then animate:Destroy() end
+    
+    -- RESET TEMİZLİĞİ: Sadece burada sert davranıyoruz
+    ResetClean(hum)
+    
+    tracks = {}
+    for name, id in pairs(animData) do
+        local a = Instance.new("Animation")
+        a.AnimationId = id
+        local t = hum:LoadAnimation(a)
+        -- Önceliği Action yapıyoruz ki harmanlanma olmasın ama geçişler yumuşak kalsın
+        t.Priority = Enum.AnimationPriority.Action
+        tracks[name] = t
+    end
+    currentAnim = ""
+end
+
+-- KARAKTER DOĞDUĞUNDA
+p.CharacterAdded:Connect(function(char)
+    InstantLoad(char)
+end)
+
+-- ANA DÖNGÜ (AKICI GEÇİŞLER)
+RunService.RenderStepped:Connect(function()
+    local char = p.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    
+    if not hum or hum.Health <= 0 or not root then return end
+    
+    local velocity = root.Velocity
+    local move = hum.MoveDirection.Magnitude
+    local state = hum:GetState()
+    
+    local target = "idle"
+
+    -- Durum Belirleme
+    if state == Enum.HumanoidStateType.Climbing then
+        target = "climb"
+    elseif state == Enum.HumanoidStateType.Seated then
+        target = "sit"
+    elseif state == Enum.HumanoidStateType.Jumping or velocity.Y > 5 then
+        target = "jump"
+    elseif state == Enum.HumanoidStateType.Freefall or velocity.Y < -5 then
+        target = "fall"
+    elseif move > 0.1 then
+        target = "walk"
+    elseif char:FindFirstChildOfClass("Tool") then
+        target = "tool"
+    end
+
+    -- GEÇİŞ MANTIĞI: Burada Stop(0.2) kullanarak yumuşak geçiş sağlıyoruz
+    if currentAnim ~= target then
+        if tracks[currentAnim] then 
+            tracks[currentAnim]:Stop(0.2) -- 0.2 saniye içinde yumuşakça durur
+        end
+        
+        currentAnim = target
+        
+        if tracks[target] then 
+            tracks[target]:Play(0.2) -- 0.2 saniye içinde yumuşakça başlar
+        else
+            InstantLoad(char)
+        end
+    end
+
+    -- Tırmanma Hızı Ayarı
+    if target == "climb" and tracks["climb"] then
+        tracks["climb"]:AdjustSpeed(hum.MoveDirection.Magnitude)
+    end
+end)
+
+-- SCRIPT İLK ÇALIŞTIĞINDA
+if p.Character then InstantLoad(p.Character) end
